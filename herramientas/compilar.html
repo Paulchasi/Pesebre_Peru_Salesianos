@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Compilar marcadores (MindAR)</title>
+<link rel="stylesheet" href="../css/estilo.css">
+</head>
+<body style="padding:24px">
+<h1>Compilar marcadores → targets.mind</h1>
+<p class="nota">Elige las imágenes en este orden: 1) marcador A2, 2) marcador A4. Descarga el archivo y súbelo a <code>assets/targets.mind</code> en el repositorio.<br>
+Solo hace falta si cambias el diseño de los marcadores.</p>
+<input type="file" id="arch" accept="image/*" multiple>
+<button class="btn" id="btnAuto">Usar los marcadores del repositorio</button>
+<p id="estado"></p>
+<a id="desc" class="btn rojo" style="display:none" download="targets.mind">Descargar targets.mind</a>
+<script type="module">
+import { Compiler } from '../vendor/mind-ar/mindar-image.prod.js';
+const estado = document.getElementById('estado');
+function cargar(src) { return new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = src; }); }
+async function compilar(imgs) {
+  const comp = new Compiler();
+  estado.textContent = 'Compilando…';
+  await comp.compileImageTargets(imgs, p => { estado.textContent = 'Compilando… ' + p.toFixed(0) + ' %'; });
+  const datos = await comp.exportData();
+  const blob = new Blob([datos]);
+  const a = document.getElementById('desc'); a.href = URL.createObjectURL(blob); a.style.display = 'inline-flex';
+  estado.textContent = 'Listo (' + datos.byteLength + ' bytes).';
+  window.__resultado = datos;
+}
+document.getElementById('arch').onchange = async e => {
+  const imgs = await Promise.all([...e.target.files].map(f => cargar(URL.createObjectURL(f))));
+  compilar(imgs);
+};
+document.getElementById('btnAuto').onclick = async () => {
+  const imgs = await Promise.all(['../marcadores/marcador_pesebre_A2_unity.png', '../marcadores/marcador_prueba_A4_unity.png'].map(cargar));
+  compilar(imgs);
+};
+</script>
+</body>
+</html>

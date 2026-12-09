@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pesebre Perú — RA con marcador</title>
+<link rel="stylesheet" href="css/estilo.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.min.js",
+  "three/addons/": "./vendor/three/addons/",
+  "mindar-image-three": "./vendor/mind-ar/mindar-image-three.prod.js"
+} }
+</script>
+<style> #ar { position: fixed; inset: 0; } </style>
+</head>
+<body class="ra-body">
+<div id="ar"></div>
+
+<div class="inicio" id="inicio">
+  <h1>Pesebre Salesiano · Perú</h1>
+  <p>Apunta la cámara al marcador impreso (A2 o A4). El pesebre aparece sobre el marcador como una maqueta. Mantén el marcador dentro de la imagen.</p>
+  <button class="btn rojo" id="btnIniciar">Iniciar cámara</button>
+  <p class="nota" id="aviso"></p>
+  <a class="btn claro" href="index.html">← Volver</a>
+</div>
+
+<div class="ra-ui" id="ui" style="display:none">
+  <div class="ra-top">
+    <button class="btn claro" id="btnRepetir">↻ Repetir</button>
+    <a class="btn rojo" href="index.html">Salir</a>
+  </div>
+  <div class="ra-msg" id="msg">Busca el marcador…</div>
+  <div class="ra-sub" id="sub"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { MindARThree } from 'mindar-image-three';
+import { crearEscena, Secuencia } from './js/escena.js';
+
+// ?tam=0.35 → 1 m del modelo = 0,35 anchos de marcador (maqueta). Subir para verlo más grande.
+const prm = new URLSearchParams(location.search);
+const TAM = parseFloat(prm.get('tam') || '0.35');
+const msg = document.getElementById('msg'), sub = document.getElementById('sub');
+const audio = new Audio('assets/narracion.mp3'); let conAudio = false;
+fetch('assets/narracion.mp3', { method: 'HEAD' }).then(r => { conAudio = r.ok; }).catch(() => {});
+
+document.getElementById('btnIniciar').onclick = async () => {
+  if (!window.isSecureContext) { document.getElementById('aviso').textContent = 'Abre esta página con https:// (GitHub Pages).'; return; }
+  const mindar = new MindARThree({
+    container: document.getElementById('ar'),
+    imageTargetSrc: './assets/targets.mind',   // 0 = marcador A2, 1 = marcador de prueba A4
+    maxTrack: 1, filterMinCF: 0.0001, filterBeta: 0.001,
+    uiLoading: 'yes', uiScanning: 'no', uiError: 'yes'
+  });
+  const { renderer, scene, camera } = mindar;
+  renderer.shadowMap.enabled = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.4));
+  const sol = new THREE.DirectionalLight(0xffffff, 1.6); sol.position.set(1, 3, 2); scene.add(sol);
+
+  const secuencias = [];
+  for (const idx of [0, 1]) {
+    const anchor = mindar.addAnchor(idx);
+    const { raiz, anim } = crearEscena({ ra: true });
+    const cont = new THREE.Group();
+    cont.rotation.x = Math.PI / 2;          // marcador horizontal: el "arriba" del modelo = normal del papel
+    cont.scale.setScalar(TAM);
+    raiz.position.set(0, 0, -0.9);          // el pesebre se levanta detrás del centro del marcador (hacia la flecha ▲)
+    cont.add(raiz);
+    anchor.group.add(cont);
+    const s = new Secuencia(anim, { onSubtitulo: t => { sub.textContent = t; sub.style.display = t ? 'block' : 'none'; } });
+    secuencias.push(s);
+    anchor.onTargetFound = () => {
+      msg.style.display = 'none';
+      if (s.t0 === null) { s.audio = conAudio ? audio : null; s.reproducir(); }
+    };
+    anchor.onTargetLost = () => { msg.style.display = 'block'; msg.textContent = 'Marcador perdido: vuelve a apuntarlo.'; };
+  }
+  document.getElementById('btnRepetir').onclick = () => secuencias.forEach(s => { if (s.t0 !== null) { s.audio = conAudio ? audio : null; s.reproducir(); } });
+
+  try {
+    await mindar.start();
+  } catch (e) {
+    document.getElementById('aviso').textContent = 'No se pudo abrir la cámara: ' + e.message; return;
+  }
+  document.getElementById('inicio').style.display = 'none';
+  document.getElementById('ui').style.display = 'block';
+  renderer.setAnimationLoop(() => { secuencias.forEach(s => s.update()); renderer.render(scene, camera); });
+};
+</script>
+</body>
+</html>

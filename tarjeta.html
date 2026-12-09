@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tarjeta para el jurado — Pesebre Perú</title>
+<link rel="stylesheet" href="css/estilo.css">
+<script src="vendor/qrcode.js"></script>
+<style>
+  body { background: #fff; }
+  .tarjeta { width: 148mm; margin: 10mm auto; border: 2px solid var(--tinta); border-radius: 6mm; overflow: hidden; }
+  .tarjeta .cuerpo { display: flex; gap: 8mm; padding: 7mm; align-items: center; }
+  .tarjeta h1 { font-size: 15pt; margin: 0 0 2mm; }
+  .tarjeta ol { margin: 3mm 0 0; padding-left: 5mm; font-size: 10.5pt; line-height: 1.45; }
+  #qr img { width: 42mm; height: 42mm; image-rendering: pixelated; }
+  .pie { font-size: 8.5pt; color: #555; padding: 0 7mm 5mm; }
+  @media print { .noimp { display: none; } .tarjeta { margin: 0 auto; } }
+</style>
+</head>
+<body>
+<p class="noimp" style="text-align:center"><button class="btn" onclick="print()">Imprimir</button></p>
+<div class="tarjeta">
+  <div class="faja"></div>
+  <div class="cuerpo">
+    <div id="qr"></div>
+    <div>
+      <h1>Pesebre Salesiano · Perú</h1>
+      <div class="sub">Ruta del Pesebre UPS · Realidad aumentada</div>
+      <ol>
+        <li>Escanea el código con la cámara del teléfono.</li>
+        <li>Toca <b>Iniciar RA</b> y apunta al piso.</li>
+        <li>Toca la pantalla sobre el anillo dorado.</li>
+        <li>Retrocede y escucha la historia (40 s).</li>
+      </ol>
+    </div>
+  </div>
+  <div class="pie">Carrera de Mecatrónica · Universidad Politécnica Salesiana</div>
+</div>
+<script>
+  var url = location.href.replace(/tarjeta\.html.*$/, 'ar-piso.html');
+  var q = qrcode(0, 'M'); q.addData(url); q.make();
+  document.getElementById('qr').innerHTML = q.createImgTag(6, 0);
+</script>
+</body>
+</html>

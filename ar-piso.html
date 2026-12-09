@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pesebre Perú — RA en el piso</title>
+<link rel="stylesheet" href="css/estilo.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body class="ra-body">
+<div class="inicio" id="inicio">
+  <h1>Pesebre Salesiano · Perú</h1>
+  <p>Realidad aumentada en el piso. Apunta al piso, espera el anillo dorado y tócalo a un metro delante de ti para colocar el pesebre. Luego puedes caminar alrededor.</p>
+  <button class="btn rojo" id="btnIniciar" disabled>Comprobando el dispositivo…</button>
+  <p class="nota" id="aviso"></p>
+  <a class="btn claro" href="index.html">← Volver</a>
+</div>
+
+<div class="ra-ui" id="overlay" style="display:none">
+  <div class="ra-top" id="barra">
+    <button class="btn claro" id="btnRepetir">↻ Repetir</button>
+    <button class="btn claro" id="btnRecolocar">⌖ Recolocar</button>
+    <button class="btn rojo" id="btnSalir">Salir</button>
+  </div>
+  <div class="ra-msg" id="msg">Mueve el teléfono despacio apuntando al piso…</div>
+  <div class="ra-sub" id="sub"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { XREstimatedLight } from 'three/addons/webxr/XREstimatedLight.js';
+import { crearEscena, Secuencia } from './js/escena.js';
+
+// ?escala=0.5 → la escena completa mide ~1,8 m de ancho y la basílica ~1,2 m de alto
+const prm = new URLSearchParams(location.search);
+const ESCALA = parseFloat(prm.get('escala') || '0.5');
+
+const btn = document.getElementById('btnIniciar'), aviso = document.getElementById('aviso');
+const overlay = document.getElementById('overlay'), msg = document.getElementById('msg'), sub = document.getElementById('sub');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const escena = new THREE.Scene();
+const camara = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 40);
+
+// Iluminación: luz base + sombra propia; la luz estimada del ambiente (ARCore) la reemplaza cuando está disponible
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envBase = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+escena.environment = envBase;
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.2); escena.add(hemi);
+const sol = new THREE.DirectionalLight(0xffffff, 1.8);
+sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -0.0005; sol.shadow.normalBias = 0.02;
+escena.add(sol); escena.add(sol.target);
+const xrLuz = new XREstimatedLight(renderer);
+xrLuz.addEventListener('estimationstart', () => {
+  escena.add(xrLuz); hemi.intensity = 0.35; sol.intensity = 1.0;
+  if (xrLuz.environment) escena.environment = xrLuz.environment;
+});
+xrLuz.addEventListener('estimationend', () => { escena.remove(xrLuz); hemi.intensity = 1.2; sol.intensity = 1.8; escena.environment = envBase; });
+
+const reticula = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.16, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe8a900 }));
+reticula.matrixAutoUpdate = false; reticula.visible = false; escena.add(reticula);
+
+const { raiz, anim } = crearEscena({ ra: true });
+raiz.scale.setScalar(ESCALA);
+const contenedor = new THREE.Group(); contenedor.visible = false; contenedor.add(raiz); escena.add(contenedor);
+// recibe las sombras sobre el piso real
+const sombras = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.35 }));
+sombras.receiveShadow = true; sombras.position.y = 0.001; sombras.scale.setScalar(ESCALA); contenedor.add(sombras);
+
+const audio = new Audio('assets/narracion.mp3'); let conAudio = false;
+fetch('assets/narracion.mp3', { method: 'HEAD' }).then(r => { conAudio = r.ok; }).catch(() => {});
+const sec = new Secuencia(anim, { onSubtitulo: t => { sub.textContent = t; sub.style.display = t ? 'block' : 'none'; } });
+
+let session = null, refSpace = null, hitSource = null, colocado = false, ancla = null, ultimoHit = null;
+
+async function comprobar() {
+  if (!window.isSecureContext) { aviso.textContent = 'Abre esta página con https:// (GitHub Pages).'; btn.textContent = 'No disponible'; return; }
+  if (!navigator.xr) { aviso.textContent = 'Este navegador no admite WebXR. Usa Chrome en Android con "Servicios de Google Play para RA".'; btn.textContent = 'No disponible'; return; }
+  const ok = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  if (!ok) { aviso.textContent = 'Este teléfono no admite RA en el navegador (falta ARCore / "Servicios de Google Play para RA"). Prueba el modo con marcador.'; btn.textContent = 'No disponible'; return; }
+  btn.disabled = false; btn.textContent = 'Iniciar RA';
+}
+comprobar();
+document.getElementById('barra').addEventListener('beforexrselect', e => e.preventDefault());
+
+btn.onclick = async () => {
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors', 'light-estimation'], domOverlay: { root: overlay }
+    });
+  } catch (e) { aviso.textContent = 'No se pudo iniciar la RA: ' + e.message; return; }
+  overlay.style.display = 'block'; document.getElementById('inicio').style.display = 'none';
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  refSpace = renderer.xr.getReferenceSpace();
+  hitSource = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
+  session.addEventListener('select', alTocar);
+  session.addEventListener('end', () => location.reload());
+};
+
+function ubicarSol() {   // sombra coherente con la escena colocada
+  const s = ESCALA, p = contenedor.position;
+  sol.position.set(p.x + 1.6 * s, p.y + 4 * s, p.z + 2.2 * s); sol.target.position.copy(p);
+  Object.assign(sol.shadow.camera, { left: -4 * s, right: 4 * s, top: 4 * s, bottom: -4 * s, near: 0.05, far: 12 * s });
+  sol.shadow.camera.updateProjectionMatrix();
+}
+function alTocar() {
+  if (colocado || !reticula.visible) return;
+  const pos = new THREE.Vector3().setFromMatrixPosition(reticula.matrix);
+  const cam = new THREE.Vector3(); renderer.xr.getCamera().getWorldPosition(cam);
+  contenedor.position.copy(pos); contenedor.rotation.set(0, Math.atan2(cam.x - pos.x, cam.z - pos.z), 0);
+  contenedor.visible = true; reticula.visible = false; colocado = true; ubicarSol();
+  msg.textContent = 'Camina alrededor o retrocede para verlo completo.';
+  setTimeout(() => { if (colocado) msg.style.display = 'none'; }, 5000);
+  if (ultimoHit && ultimoHit.createAnchor) ultimoHit.createAnchor().then(a => { ancla = a; }).catch(() => {});
+  sec.audio = conAudio ? audio : null; sec.reproducir();
+}
+document.getElementById('btnRepetir').onclick = () => { if (colocado) { sec.audio = conAudio ? audio : null; sec.reproducir(); } };
+document.getElementById('btnRecolocar').onclick = () => {
+  colocado = false; contenedor.visible = false; sec.detener();
+  if (ancla) { try { ancla.delete(); } catch (e) { } ancla = null; }
+  msg.style.display = 'block'; msg.textContent = 'Apunta al piso y toca para colocar.';
+};
+document.getElementById('btnSalir').onclick = () => session && session.end();
+
+renderer.setAnimationLoop((t, frame) => {
+  if (frame && hitSource && !colocado) {
+    const hits = frame.getHitTestResults(hitSource);
+    if (hits.length) { ultimoHit = hits[0]; reticula.visible = true; reticula.matrix.fromArray(hits[0].getPose(refSpace).transform.matrix); msg.textContent = 'Toca la pantalla para colocar el pesebre aquí.'; }
+    else reticula.visible = false;
+  }
+  if (frame && ancla && frame.trackedAnchors && frame.trackedAnchors.has(ancla)) {
+    const pose = frame.getPose(ancla.anchorSpace, refSpace);
+    if (pose) { const q = pose.transform.position; contenedor.position.set(q.x, q.y, q.z); ubicarSol(); }
+  }
+  sec.update();
+  renderer.render(escena, camara);
+});
+addEventListener('resize', () => { camara.aspect = innerWidth / innerHeight; camara.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+window.__listo = true;
+</script>
+</body>
+</html>
