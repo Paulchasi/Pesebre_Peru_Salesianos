@@ -117,7 +117,7 @@ function alTocar() {
   if (colocado || !reticula.visible) return;
   const pos = new THREE.Vector3().setFromMatrixPosition(reticula.matrix);
   const cam = new THREE.Vector3(); renderer.xr.getCamera().getWorldPosition(cam);
-  contenedor.position.copy(pos); contenedor.rotation.set(0, Math.atan2(cam.x - pos.x, cam.z - pos.z)+ Math.PI / 2, 0);
+  contenedor.position.copy(pos); contenedor.rotation.set(0, Math.atan2(cam.x - pos.x, cam.z - pos.z), 0);
   contenedor.visible = true; reticula.visible = false; colocado = true; ubicarSol();
   msg.textContent = 'Camina alrededor o retrocede para verlo completo.';
   setTimeout(() => { if (colocado) msg.style.display = 'none'; }, 5000);
